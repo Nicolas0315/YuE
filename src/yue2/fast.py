@@ -356,9 +356,11 @@ async def _worker_main():
         # vLLM sees one logical device; respect the parent scheduler's mapping.
         visible = os.environ.get("CUDA_VISIBLE_DEVICES")
         os.environ["CUDA_VISIBLE_DEVICES"] = visible.split(",")[device.index] if visible else str(device.index)
+    # FlashInfer can require nvcc even when the installed CUDA wheels work.
+    os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
     import vllm
-    if vllm.__version__ != "0.19.0":
-        raise RuntimeError(f"This backend requires vllm==0.19.0, found {vllm.__version__}")
+    if vllm.__version__ != "0.23.0":
+        raise RuntimeError(f"This backend requires vllm==0.23.0, found {vllm.__version__}")
     from vllm import SamplingParams
     from vllm.engine.arg_utils import AsyncEngineArgs
     from vllm.v1.engine.async_llm import AsyncLLM
