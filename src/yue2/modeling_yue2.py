@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from transformers import GenerationMixin, PretrainedConfig, PreTrainedModel
-from transformers.cache_utils import DynamicCache
+from transformers.cache_utils import DynamicCache, StaticCache, StaticLayer
 from transformers.modeling_outputs import CausalLMOutputWithPast
 
 
@@ -71,6 +71,34 @@ def _causal_mask(attention_mask, cache_position, key_length, batch_size):
     if mask.dtype == torch.bool:
         return visible & mask
     return mask.masked_fill(~visible, float("-inf"))
+
+
+def _append_only_hf_layer(cache, layer_idx=0):
+    if isinstance(cache, StaticCache) and layer_idx < len(cache.layers):
+        layer = cache.layers[layer_idx]
+        if isinstance(layer, StaticLayer) and not layer.is_sliding and hasattr(layer, "cumulative_length"):
+            return layer
+    return None
+
+
+def _write_hf_cache_slots(cache, layer, layer_idx, keys, values, positions):
+    """Honor explicit physical slots on Transformers 5's append-only layer."""
+    if cache.offloading:
+        torch.cuda.default_stream(keys.device).wait_stream(cache.prefetch_stream)
+        cache.prefetch(layer_idx + 1, cache.only_non_sliding)
+    if not layer.is_initialized:
+        layer.lazy_initialization(keys, values)
+    try:
+        layer.keys.index_copy_(2, positions, keys)
+        layer.values.index_copy_(2, positions, values)
+    except NotImplementedError:
+        layer.keys[:, :, positions] = keys
+        layer.values[:, :, positions] = values
+    layer.cumulative_length.copy_(torch.maximum(layer.cumulative_length, positions.max() + 1))
+    updated = layer.keys, layer.values
+    if cache.offloading:
+        cache.offload(layer_idx, cache.only_non_sliding)
+    return updated
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Config
@@ -227,7 +255,11 @@ class Attention(nn.Module):
             # The append-only cache tracks used lengths on the host. No scalar
             # device read is needed here, including on CUDA and XPU.
             used = past_key_value.get_seq_length() + T if isinstance(past_key_value, StaticKVCache) else None
-            k, v = past_key_value.update(k, v, layer_idx, cache_kwargs)
+            static_layer = _append_only_hf_layer(past_key_value, layer_idx) if cache_position is not None else None
+            if static_layer is not None:
+                k, v = _write_hf_cache_slots(past_key_value, static_layer, layer_idx, k, v, cache_position)
+            else:
+                k, v = past_key_value.update(k, v, layer_idx, cache_kwargs)
             if used is not None and k.shape[2] > used and attention_mask is None:
                 attention_mask = torch.arange(k.shape[2], device=x.device)[None, None, None, :] < used
 
@@ -507,7 +539,7 @@ class YuE2PreTrainedModel(PreTrainedModel):
 class YuE2ForCausalLM(YuE2PreTrainedModel, GenerationMixin):
     """YuE2 model: AR causal LM (generate) + NAR flow matching (ODE)."""
 
-    _tied_weights_keys = ["lm_head.weight"]
+    _tied_weights_keys = {"lm_head.weight": "model.embed_tokens.weight"}
 
     def __init__(self, config: YuE2Config):
         super().__init__(config)
@@ -562,6 +594,9 @@ class YuE2ForCausalLM(YuE2PreTrainedModel, GenerationMixin):
             raise ValueError("Input must contain at least one token")
         device = tensor.device
         past_len = past_key_values.get_seq_length() if past_key_values is not None and use_cache else 0
+        if torch.is_tensor(past_len):
+            past_len = int(past_len)
+        explicit_cache_position = cache_position is not None
         if cache_position is None:
             cache_position = torch.arange(past_len, past_len + seq_len, device=device)
         else:
@@ -594,11 +629,15 @@ class YuE2ForCausalLM(YuE2PreTrainedModel, GenerationMixin):
         # static cache additionally needs to hide all unfilled slots.
         needs_mask = attention_mask is not None or key_length != past_len + seq_len or (past_len > 0 and seq_len > 1)
         causal_mask = _causal_mask(attention_mask, cache_position, key_length, batch_size) if needs_mask else None
+        cache_update_position = cache_position
+        # Normal Transformers 5 appends keep the upstream cache update path.
+        if not explicit_cache_position and _append_only_hf_layer(past_key_values) is not None:
+            cache_update_position = None
         hidden_states, past_key_values = self.model(
             input_ids=input_ids, position_ids=position_ids,
             past_key_values=past_key_values, use_cache=use_cache,
             attention_mask=causal_mask, inputs_embeds=inputs_embeds,
-            cache_position=cache_position,
+            cache_position=cache_update_position,
         )
 
         if isinstance(logits_to_keep, int):
@@ -628,6 +667,9 @@ class YuE2ForCausalLM(YuE2PreTrainedModel, GenerationMixin):
     ):
         """Keep physical cache slots separate from padding-aware RoPE positions."""
         past_len = past_key_values.get_seq_length() if past_key_values is not None else 0
+        if torch.is_tensor(past_len):
+            past_len = int(past_len)
+        explicit_cache_position = cache_position is not None
         if cache_position is None:
             total = inputs_embeds.shape[1] if inputs_embeds is not None and past_len == 0 else input_ids.shape[1]
             count = max(total - past_len, 1) if past_len else total
@@ -643,6 +685,8 @@ class YuE2ForCausalLM(YuE2PreTrainedModel, GenerationMixin):
             position_ids.masked_fill_(attention_mask == 0, 0)
         if position_ids is not None:
             position_ids = position_ids[:, -count:].contiguous()
+        if not explicit_cache_position and _append_only_hf_layer(past_key_values) is not None:
+            cache_position = None
         return {
             "input_ids": current_ids, "inputs_embeds": current_embeds,
             "past_key_values": past_key_values, "attention_mask": attention_mask,

@@ -1,5 +1,8 @@
 """CPU interface/provenance checks; GPU tests are explicitly marked by skips."""
+import asyncio
+import builtins
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -43,6 +46,26 @@ import yue2.quantization
 """
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("configured,expected", [(None, "0"), ("1", "1")])
+def test_worker_selects_sampler_before_importing_vllm(monkeypatch, configured, expected):
+    setting = "VLLM_USE_FLASHINFER_SAMPLER"
+    monkeypatch.setenv(setting, "1")
+    if configured is None:
+        monkeypatch.delenv(setting)
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"device": "cuda"}\n'))
+    original_import = builtins.__import__
+
+    def import_module(name, *args, **kwargs):
+        if name == "vllm":
+            assert os.environ[setting] == expected
+            return SimpleNamespace(__version__="0.23.0")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_module)
+    with pytest.raises(RuntimeError, match=r"requires vllm==0\.26\.0, found 0\.23\.0"):
+        asyncio.run(fast._worker_main())
 
 
 def test_derived_ar_subset_and_hash_validation(tmp_path):
@@ -226,7 +249,9 @@ def test_native_tied_checkpoint_saves_reloads_and_derives_equivalent_ar(tmp_path
     tensors = load_file(derived / 'model.safetensors')
     assert torch.equal(tensors['lm_head.weight'], model.lm_head.weight)
     assert torch.equal(tensors['model.embed_tokens.weight'], model.model.embed_tokens.weight)
-    ar = Qwen3ForCausalLM.from_pretrained(derived, local_files_only=True).eval()
+    # Compare the checkpoint conversion at the source precision. The fast
+    # worker requests BF16 independently of this equivalence check.
+    ar = Qwen3ForCausalLM.from_pretrained(derived, dtype=expected.dtype, local_files_only=True).eval()
     torch.testing.assert_close(ar(ids, use_cache=False).logits, expected, atol=2e-6, rtol=2e-5)
     assert derive_ar_checkpoint(source, tmp_path / 'cache') == derived
 

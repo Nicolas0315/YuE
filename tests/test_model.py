@@ -188,6 +188,13 @@ def test_append_positions_and_hf_rewrites_match_fresh_sequence_oracle():
     rewrite = model(replacement,past_key_values=hf,cache_position=torch.tensor([2,3])).logits
     fresh = model(torch.cat([original[:,:2],replacement],dim=1),use_cache=False).logits[:, -2:]
     torch.testing.assert_close(rewrite,fresh,atol=2e-6,rtol=2e-5)
+    # Replacing a cached suffix must leave the next append at the end of the
+    # rewritten prefix, rather than advancing the cursor by the rewrite size.
+    assert hf.get_seq_length() == 4
+    tail = torch.tensor([[13]])
+    next_cached = model(tail, past_key_values=hf).logits
+    next_fresh = model(torch.cat([original[:, :2], replacement, tail], dim=1), use_cache=False).logits[:, -1:]
+    torch.testing.assert_close(next_cached, next_fresh, atol=2e-6, rtol=2e-5)
 
 
 @pytest.mark.parametrize('selector', ['permutation','tail','full-count'])

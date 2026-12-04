@@ -11,10 +11,11 @@ requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE", "MODEL_LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*.txt"]
 dependencies = [
-    "torch==2.10.0; sys_platform != 'darwin'",
+    "torch>=2.10.0,<=2.11.0; sys_platform == 'linux'",
+    "torch==2.10.0; sys_platform != 'linux' and sys_platform != 'darwin'",
     "torch==2.14.1; sys_platform == 'darwin'",
-    "transformers==4.57.6",
-    "huggingface-hub==0.36.2",
+    "transformers==5.10.1",
+    "huggingface-hub>=1.5.0,<2",
     "safetensors==0.7.0",
     "tiktoken==0.12.0",
     "numpy==2.2.6",
@@ -23,9 +24,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-cuda = ["torch==2.10.0; sys_platform == 'linux'"]
+cuda = ["torch==2.11.0; sys_platform == 'linux'"]
 xpu = ["torch==2.10.0+xpu; sys_platform == 'linux'", "triton-xpu==3.6.0; sys_platform == 'linux'"]
-fast = ["vllm==0.19.0; sys_platform == 'linux'", "triton==3.6.0; sys_platform == 'linux'"]
+fast = ["vllm==0.26.0; sys_platform == 'linux'", "triton==3.6.0; sys_platform == 'linux'"]
 test = ["pytest==9.0.3"]
 
 [project.urls]

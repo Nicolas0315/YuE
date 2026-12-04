@@ -2,9 +2,9 @@
 
 The PyTorch pipeline accepts `--device cuda`, `mps`, `xpu`, or `cpu`. AMD ROCm
 uses PyTorch's `cuda` device name. `auto` selects CUDA/ROCm, MPS, XPU, then CPU.
-The model uses BF16 and the audio decoder uses FP32. PyTorch is pinned to
-2.14.1 on macOS and 2.10.0 elsewhere. Install the wheel appropriate for your
-device before `pip install .`.
+The model uses BF16 and the audio decoder uses FP32. The base package accepts
+PyTorch 2.10.0 through 2.11.0 on Linux and pins 2.14.1 on macOS and 2.10.0
+on Windows. Install the wheel appropriate for your device before `pip install .`.
 
 | Platform | Execution |
 | --- | --- |
@@ -48,6 +48,9 @@ resolves all platforms from a single `uv.lock`:
 # NVIDIA GPUs or CPU-only inference, Linux/Windows (CUDA build from PyPI).
 uv sync --extra cuda
 
+# Optional vLLM worker for NVIDIA GPUs on Linux.
+uv sync --extra cuda --extra fast
+
 # Intel Arc/Battlemage, Linux, with the Intel GPU driver installed.
 uv sync --extra xpu
 
@@ -59,6 +62,12 @@ uv sync
 The `fast` (vLLM) extra targets the NVIDIA stack and cannot be combined
 with `xpu`; XPU vLLM instead runs from a dedicated worker interpreter
 (tracked in #257).
+On Linux, `cuda` installs PyTorch 2.11.0 and `fast` installs vLLM 0.26.0.
+With pip, use `python -m pip install '.[fast]'` in a fresh environment for
+the vLLM worker. The worker defaults to the PyTorch sampler so CUDA
+installations without `nvcc` can start. Set `VLLM_USE_FLASHINFER_SAMPLER=1`
+before launching YuE2 to opt into FlashInfer sampling on a compatible setup.
+
 The `test` extra combines with any of the above, e.g.
 `uv sync --extra xpu --extra test`. XPU users must repeat their extra on
 every `uv sync`, or uv will revert to the CUDA build. ROCm users: the uv
