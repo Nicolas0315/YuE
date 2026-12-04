@@ -359,8 +359,8 @@ async def _worker_main():
     # FlashInfer can require nvcc even when the installed CUDA wheels work.
     os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
     import vllm
-    if vllm.__version__ != "0.23.0":
-        raise RuntimeError(f"This backend requires vllm==0.23.0, found {vllm.__version__}")
+    if vllm.__version__ != "0.26.0":
+        raise RuntimeError(f"This backend requires vllm==0.26.0, found {vllm.__version__}")
     from vllm import SamplingParams
     from vllm.engine.arg_utils import AsyncEngineArgs
     from vllm.v1.engine.async_llm import AsyncLLM

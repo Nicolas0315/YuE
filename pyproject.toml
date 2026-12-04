@@ -26,7 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 cuda = ["torch==2.11.0; sys_platform == 'linux'"]
 xpu = ["torch==2.10.0+xpu; sys_platform == 'linux'", "triton-xpu==3.6.0; sys_platform == 'linux'"]
-fast = ["vllm==0.23.0; sys_platform == 'linux'", "triton==3.6.0; sys_platform == 'linux'"]
+fast = ["vllm==0.26.0; sys_platform == 'linux'", "triton==3.6.0; sys_platform == 'linux'"]
 test = ["pytest==9.0.3"]
 
 [project.urls]

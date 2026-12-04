@@ -62,7 +62,7 @@ uv sync
 The `fast` (vLLM) extra targets the NVIDIA stack and cannot be combined
 with `xpu`; XPU vLLM instead runs from a dedicated worker interpreter
 (tracked in #257).
-On Linux, `cuda` installs PyTorch 2.11.0 and `fast` installs vLLM 0.23.0.
+On Linux, `cuda` installs PyTorch 2.11.0 and `fast` installs vLLM 0.26.0.
 With pip, use `python -m pip install '.[fast]'` in a fresh environment for
 the vLLM worker. The worker defaults to the PyTorch sampler so CUDA
 installations without `nvcc` can start. Set `VLLM_USE_FLASHINFER_SAMPLER=1`

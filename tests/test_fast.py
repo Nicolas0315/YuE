@@ -60,11 +60,11 @@ def test_worker_selects_sampler_before_importing_vllm(monkeypatch, configured, e
     def import_module(name, *args, **kwargs):
         if name == "vllm":
             assert os.environ[setting] == expected
-            return SimpleNamespace(__version__="0.19.0")
+            return SimpleNamespace(__version__="0.23.0")
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", import_module)
-    with pytest.raises(RuntimeError, match=r"requires vllm==0\.23\.0"):
+    with pytest.raises(RuntimeError, match=r"requires vllm==0\.26\.0, found 0\.23\.0"):
         asyncio.run(fast._worker_main())
 
 
