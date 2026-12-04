@@ -249,7 +249,9 @@ def test_native_tied_checkpoint_saves_reloads_and_derives_equivalent_ar(tmp_path
     tensors = load_file(derived / 'model.safetensors')
     assert torch.equal(tensors['lm_head.weight'], model.lm_head.weight)
     assert torch.equal(tensors['model.embed_tokens.weight'], model.model.embed_tokens.weight)
-    ar = Qwen3ForCausalLM.from_pretrained(derived, local_files_only=True).eval()
+    # Compare the checkpoint conversion at the source precision. The fast
+    # worker requests BF16 independently of this equivalence check.
+    ar = Qwen3ForCausalLM.from_pretrained(derived, dtype=expected.dtype, local_files_only=True).eval()
     torch.testing.assert_close(ar(ids, use_cache=False).logits, expected, atol=2e-6, rtol=2e-5)
     assert derive_ar_checkpoint(source, tmp_path / 'cache') == derived
 
